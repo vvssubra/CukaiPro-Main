@@ -405,7 +405,7 @@ npm run test:e2e
 npm run test:e2e:ui
 ```
 
-E2E tests are located in the `tests/` directory and use Playwright.
+E2E tests are located in the `tests/` directory and use Playwright. Authenticated and mutation tests require the isolated local QA workflow in [Seed data — isolated QA only](docs/SEED_DATA.md). Do not run seed or mutation tests on live data. Run the offline safety checks with `npm run test:qa-safety`.
 
 ## Code Style
 

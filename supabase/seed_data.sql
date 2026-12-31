@@ -1,18 +1,14 @@
--- CukaiPro Seed Data – sample data for one organization to test all features and flows.
--- Run in Supabase SQL Editor after signing up and creating an organization.
---
--- BEFORE RUNNING:
--- 1. Replace YOUR_ORG_ID_HERE with your organization UUID.
---    Get it from: SELECT id, business_name FROM organizations ORDER BY created_at DESC LIMIT 1;
--- 2. Ensure migrations are applied (invoices, tax_deductions, contacts, sst_filings, ea_forms,
---    quotations, credit_notes; optionally accounting_tables for accounts/transactions).
---
--- This script only INSERTs; safe to run once per org. Uses a DO block to capture contact IDs
--- for use in invoices and quotations.
+-- Local disposable QA only. This is a psql script, not a hosted SQL Editor script.
+-- Run only through scripts/seed-local-qa.sh. Never run against shared/live data.
+-- A repeat is refused; recreate the disposable QA environment instead of deleting records.
+\set ON_ERROR_STOP on
+BEGIN;
+SELECT set_config('cukaipro.qa_org_id', :'qa_org_id', true);
+SELECT set_config('cukaipro.qa_seed_confirm', :'qa_seed_confirm', true);
 
 DO $$
 DECLARE
-  oid UUID := 'YOUR_ORG_ID_HERE';
+  oid UUID := nullif(current_setting('cukaipro.qa_org_id', true), '')::UUID;
   c1_id UUID;
   c2_id UUID;
   c3_id UUID;
@@ -25,17 +21,43 @@ DECLARE
   acc_ast_id UUID;
   t1_id UUID;
 BEGIN
+  IF current_setting('cukaipro.qa_seed_confirm', true) IS DISTINCT FROM 'LOCAL_DISPOSABLE_QA'
+     OR oid IS NULL THEN
+    RAISE EXCEPTION 'Seed disabled: use the local disposable QA runner';
+  END IF;
+  -- Exact organization identity, not "latest organization". Lock before checking.
+  PERFORM 1 FROM public.organizations
+    WHERE id = oid AND business_name = 'CukaiPro QA Disposable' FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Seed disabled: expected a newly created disposable QA organization';
+  END IF;
+  -- Never delete data or append fixtures to an already-populated tenant.
+  IF EXISTS (SELECT 1 FROM public.contacts WHERE organization_id = oid)
+    OR EXISTS (SELECT 1 FROM public.invoices WHERE organization_id = oid)
+    OR EXISTS (SELECT 1 FROM public.tax_deductions WHERE organization_id = oid)
+    OR EXISTS (SELECT 1 FROM public.sst_filings WHERE organization_id = oid)
+    OR EXISTS (SELECT 1 FROM public.ea_forms WHERE organization_id = oid)
+    OR EXISTS (SELECT 1 FROM public.quotations WHERE organization_id = oid)
+    OR EXISTS (SELECT 1 FROM public.credit_notes WHERE organization_id = oid) THEN
+    RAISE EXCEPTION 'Seed disabled: QA organization already contains records; create a fresh isolated environment';
+  END IF;
+  IF to_regclass('public.accounts') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM public.accounts WHERE organization_id = oid)
+      OR EXISTS (SELECT 1 FROM public.transactions WHERE organization_id = oid) THEN
+      RAISE EXCEPTION 'Seed disabled: QA accounting records already exist';
+    END IF;
+  END IF;
   -- ========== CONTACTS (2 customers, 1 supplier) ==========
   INSERT INTO contacts (organization_id, name, type, email, phone, tin)
-  VALUES (oid, 'TechMaju Sdn Bhd', 'customer', 'billing@techmaju.com.my', '+603-2345 6789', 'C12345678A')
+  VALUES (oid, 'TechMaju Sdn Bhd', 'customer', 'techmaju@example.com', NULL, 'C12345678A')
   RETURNING id INTO c1_id;
 
   INSERT INTO contacts (organization_id, name, type, email, phone, tin)
-  VALUES (oid, 'Global Trading Co', 'customer', 'accounts@globaltrading.my', '+603-8765 4321', 'C87654321B')
+  VALUES (oid, 'Global Trading Co', 'customer', 'globaltrading@example.com', NULL, 'C87654321B')
   RETURNING id INTO c2_id;
 
   INSERT INTO contacts (organization_id, name, type, email, phone, tin)
-  VALUES (oid, 'Office Supplies Malaysia', 'supplier', 'orders@officesupplies.my', '+603-1111 2222', 'C11223344C')
+  VALUES (oid, 'Office Supplies Malaysia', 'supplier', 'office@example.com', NULL, 'C11223344C')
   RETURNING id INTO c3_id;
 
   -- ========== TAX DEDUCTIONS (business, capital, personal; 2024 & 2025) ==========
@@ -122,15 +144,4 @@ BEGIN
   RAISE NOTICE 'Seed data inserted for organization %', oid;
 END $$;
 
--- ========== INVITATIONS (optional) ==========
--- To test Settings → Team pending invite: run the following manually after replacing placeholders.
--- Get your user UUID from Supabase Dashboard → Authentication → Users.
---
--- INSERT INTO invitations (organization_id, invited_by, email, role, status)
--- VALUES (
---   'YOUR_ORG_ID_HERE',
---   'YOUR_USER_ID_FOR_INVITES',
---   'teammate@example.com',
---   'staff',
---   'pending'
--- );
+COMMIT;
