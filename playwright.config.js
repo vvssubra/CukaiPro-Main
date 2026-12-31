@@ -9,7 +9,7 @@ const useLiveUrl = !!process.env.PLAYWRIGHT_BASE_URL;
 /**
  * Playwright config for CukaiPro E2E tests.
  * Run: npm run test:e2e
- * Against live site: PLAYWRIGHT_BASE_URL=https://cukaipro.vvsdigitalsolutions.com npx playwright test tests/e2e/all-features.spec.js --project=chromium
+ * Authenticated and mutation QA must use an isolated local Supabase; see docs/SEED_DATA.md.
  */
 export default defineConfig({
   testDir: './tests/e2e',
